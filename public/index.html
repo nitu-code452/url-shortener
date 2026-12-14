@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shortly – URL Shortener</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; display: flex; justify-content: center; }
+    main { width: min(680px, 94vw); margin: 8vh 0; }
+    h1 { margin: 0 0 4px; color: #38bdf8; }
+    .card { background: #1e293b; border-radius: 14px; padding: 20px; margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
+    input, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: inherit; }
+    button { background: #0284c7; border: none; cursor: pointer; }
+    .row { display: flex; gap: 8px; } .row > * { flex: 1; }
+    .muted { color: #94a3b8; font-size: 14px; margin: 0; }
+    .error { color: #f87171; margin: 0; }
+    a { color: #38bdf8; }
+    code { background: #0f172a; padding: 2px 6px; border-radius: 4px; word-break: break-all; }
+    .chart { display: flex; align-items: flex-end; gap: 2px; height: 120px; }
+    .chart div { flex: 1; background: #38bdf8; min-height: 1px; border-radius: 2px 2px 0 0; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Shortly</h1>
+  <p class="muted">Shorten links, set an expiry, and track clicks per day.</p>
+
+  <form class="card" id="create">
+    <input id="url" placeholder="Paste a long URL (https://…)" required />
+    <div class="row">
+      <input id="custom" placeholder="Custom code (optional)" />
+      <input id="days" type="number" min="0" placeholder="Expires in days (optional)" />
+    </div>
+    <button>Shorten</button>
+    <p class="error" id="err"></p>
+    <div id="result"></div>
+  </form>
+
+  <form class="card" id="statsForm">
+    <strong>Link statistics</strong>
+    <div class="row">
+      <input id="sCode" placeholder="Short code" required />
+      <input id="sKey" placeholder="Owner key" required />
+    </div>
+    <button>Show stats</button>
+    <div id="stats"></div>
+  </form>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  $('create').onsubmit = async (e) => {
+    e.preventDefault();
+    $('err').textContent = '';
+    $('result').innerHTML = '';
+    const res = await fetch('/api/links', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: $('url').value, customCode: $('custom').value || undefined, expiresInDays: $('days').value || undefined }),
+    });
+    const data = await res.json();
+    if (!res.ok) return ($('err').textContent = data.message);
+    $('result').innerHTML = `
+      <p>Short link: <a href="${esc(data.shortUrl)}" target="_blank">${esc(data.shortUrl)}</a></p>
+      <p class="muted">Owner key (save it to view stats): <code>${esc(data.ownerKey)}</code></p>
+      ${data.expiresAt ? `<p class="muted">Expires: ${new Date(data.expiresAt).toLocaleString()}</p>` : ''}`;
+    $('sCode').value = data.code;
+    $('sKey').value = data.ownerKey;
+  };
+
+  $('statsForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const res = await fetch(`/api/links/${encodeURIComponent($('sCode').value)}/stats?days=30`, {
+      headers: { 'x-owner-key': $('sKey').value },
+    });
+    const s = await res.json();
+    if (!res.ok) return ($('stats').innerHTML = `<p class="error">${esc(s.message)}</p>`);
+    const max = Math.max(1, ...s.clicksPerDay.map((d) => d.clicks));
+    $('stats').innerHTML = `
+      <p>${esc(s.originalUrl)}</p>
+      <p class="muted">${s.totalClicks} total clicks · ${s.active ? 'active' : 'expired / disabled'}</p>
+      <div class="chart">${s.clicksPerDay.map((d) => `<div title="${d.day}: ${d.clicks}" style="height:${(d.clicks / max) * 100}%"></div>`).join('')}</div>
+      <p class="muted">Clicks per day, last 30 days</p>`;
+  };
+</script>
+</body>
+</html>
